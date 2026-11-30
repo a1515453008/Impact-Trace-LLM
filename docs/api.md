@@ -247,6 +247,23 @@
 - `llm_status`：`not_requested` / `generated` / `not_configured` / `failed`。
 - `latest_verdict`：最新一条审阅结论，可能为 `null`。
 
+### GET .../analyses/export
+
+把项目内的审阅记录导出为 Markdown 文件，供评审交接、周报或归档使用。
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| `start` | string | 起始日期，格式 `YYYY-MM-DD`，含当天；留空表示不限 |
+| `end` | string | 结束日期，格式 `YYYY-MM-DD`，含当天；留空表示不限 |
+
+响应为 `text/markdown; charset=utf-8`，带 `Content-Disposition: attachment`，文件名形如 `impacttrace-reviews-20261130-1530.md`。内容由“汇总表 + 每条记录的明细”两部分组成。
+
+日期区间按 **UTC** 解析：`start` 取当天 `00:00`，`end` 取当天 `23:59:59`。页面上的列表时间按浏览器本地时区显示，两者在非 UTC 时区下会相差若干小时。
+
+错误：`422` 日期格式不合法，或起始日期晚于结束日期。
+
+> 参数校验在路由匹配之后进行，日期非法时返回的是 `422` 而不是 `404`。
+
 ### GET .../analyses/{task_id}
 
 返回摘要字段 + `raw_log` + `result` + `reviews[]`。`result` 是完整分析结果：
