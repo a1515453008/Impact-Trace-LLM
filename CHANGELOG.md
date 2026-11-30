@@ -6,6 +6,7 @@
 
 ### 新增
 
+- 审阅记录导出：合并请求页可按日期范围导出 Markdown（`GET /api/projects/{id}/analyses/export`），包含汇总表与每条记录的影响规模、审阅结论。
 - 接口文档 `docs/api.md`：鉴权、权限模型、核心资源、错误码与调用示例。
 - 文档索引 `docs/README.md`，按读者给出阅读路线。
 - 架构决策记录 [ADR-0002](docs/adr/0002-analysis-result-storage.md)：分析结果为何以整份 JSON 存储。

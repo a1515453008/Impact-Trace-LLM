@@ -17,7 +17,8 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
-SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "dist", "htmlcov", "__pycache__", "reports", "data"}
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "dist", "htmlcov", "__pycache__",
+             "reports", "data", "tmp", ".pytest_cache", "test-results"}
 INLINE_LINK = re.compile(r"!?\[[^\]]*\]\(\s*<?([^)>\s]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 REF_LINK = re.compile(r"^\s*\[[^\]]+\]:\s*(\S+)", re.MULTILINE)
 FENCE = re.compile(r"^```.*?^```|^~~~.*?^~~~", re.MULTILINE | re.DOTALL)
