@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import {
-  api, ApiError, type AnalysisDetail, type AnalysisSummary, type Anchor, type Commit, type DrawerFocus,
+  api, ApiError, exportAnalyses, type AnalysisDetail, type AnalysisSummary, type Anchor, type Commit, type DrawerFocus,
   type FileChange, type FlowComparison, type FlowStep, type MaintenanceNote, type RepoRefs, type RepoTopology, type ReviewRecord,
 } from '../api'
 import TopologyCanvas from './TopologyCanvas.vue'
@@ -157,6 +157,23 @@ function dateLabel(time: number) {
 
 function refLabel(revision: string) {
   return commitHash.test(revision) ? revision.slice(0, 7) : revision
+}
+
+const exportStart = ref('')
+const exportEnd = ref('')
+
+async function downloadExport() {
+  error.value = ''
+  try {
+    const blob = await exportAnalyses(props.projectId, exportStart.value, exportEnd.value)
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = `impacttrace-reviews-${exportStart.value || 'all'}-${exportEnd.value || 'all'}.md`
+    link.click()
+    URL.revokeObjectURL(link.href)
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '导出失败，请重试。'
+  }
 }
 
 function resetReview() {
@@ -438,6 +455,13 @@ async function noteRisk(point: Risk, index: number) {
         <h2>合并请求</h2>
         <button v-if="canWrite" type="button" class="btn btn-primary" @click="startDraft()">新建合并请求</button>
       </header>
+      <section class="pr-export row-gap" aria-label="导出审阅记录">
+        <span class="muted">导出审阅记录</span>
+        <label>起始 <input v-model="exportStart" type="date" aria-label="导出起始日期" /></label>
+        <label>结束 <input v-model="exportEnd" type="date" aria-label="导出结束日期" /></label>
+        <button type="button" class="btn btn-sm" @click="downloadExport">导出 Markdown</button>
+        <span class="muted">不填日期则导出全部</span>
+      </section>
       <section class="pr-inbox" aria-label="合并请求列表">
         <div class="pr-inbox-heading row-gap">
           <strong>{{ prs.filter(item => item.latest_verdict !== 'approved').length }} 待处理</strong>
@@ -751,6 +775,9 @@ async function noteRisk(point: Risk, index: number) {
 .pr-heading p { margin-top: 8px; }
 .pr-detail-heading { display: grid; gap: 8px; }
 .pr-heading h2 .muted { font-weight: 400; }
+.pr-export { padding: 10px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); font-size: 13px; }
+.pr-export label { display: inline-flex; align-items: center; gap: 6px; }
+.pr-export input[type="date"] { width: auto; padding: 3px 6px; font-size: 12px; }
 .pr-inbox { border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
 .pr-inbox-heading { padding: 12px 16px; background: var(--subtle); border-bottom: 1px solid var(--border); }
 .pr-list { padding: 0; margin: 0; list-style: none; }

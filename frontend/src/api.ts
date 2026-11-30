@@ -309,6 +309,19 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   return response.status === 204 ? undefined as T : response.json()
 }
 
+export async function readBlob(path: string): Promise<Blob> {
+  const response = await apiResponse(path)
+  return response.blob()
+}
+
+export function exportAnalyses(projectId: number, start: string, end: string): Promise<Blob> {
+  const query = new URLSearchParams()
+  if (start) query.set('start', start)
+  if (end) query.set('end', end)
+  const search = query.toString()
+  return readBlob(`/projects/${projectId}/analyses/export${search ? `?${search}` : ''}`)
+}
+
 export async function readPdf(path: string): Promise<Blob> {
   const response = await apiResponse(path)
   if (response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/pdf') {
