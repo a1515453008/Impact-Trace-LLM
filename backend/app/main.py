@@ -14,7 +14,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import git_service as git, llm_service, repo_analyzer, topology_builder
+from . import exporter, git_service as git, llm_service, repo_analyzer, topology_builder
 from .bootstrap import DEMO_PASSWORD, DEMO_ROLES, uses_demo_password
 from .config import Settings
 from .models import (
@@ -851,25 +851,75 @@ def create_app(settings=None):
             db.commit()
         return overview
 
-    @app.get("/api/projects/{project_id}/analyses")
-    def list_analyses(project=Depends(project_access), db=Depends(db_session)):
-        tasks = list(db.scalars(
-            select(AnalysisTask).where(AnalysisTask.project_id == project.id).order_by(AnalysisTask.id.desc())
-        ))
-        if not tasks:
-            return []
-        task_ids = [t.id for t in tasks]
+    def review_stats(db, task_ids):
+        """批量取每个任务的审阅条数与最新结论，列表和导出共用。"""
+        if not task_ids:
+            return {}, {}
         counts = dict(db.execute(
             select(ReviewRecord.task_id, func.count(ReviewRecord.id))
             .where(ReviewRecord.task_id.in_(task_ids))
             .group_by(ReviewRecord.task_id)
         ).all())
-        latest_verdict = {}
+        latest = {}
         for rev in db.scalars(
             select(ReviewRecord).where(ReviewRecord.task_id.in_(task_ids)).order_by(ReviewRecord.id.desc())
         ):
-            latest_verdict.setdefault(rev.task_id, rev.verdict)
+            latest.setdefault(rev.task_id, rev.verdict)
+        return counts, latest
+
+    @app.get("/api/projects/{project_id}/analyses")
+    def list_analyses(project=Depends(project_access), db=Depends(db_session)):
+        tasks = list(db.scalars(
+            select(AnalysisTask).where(AnalysisTask.project_id == project.id).order_by(AnalysisTask.id.desc())
+        ))
+        counts, latest_verdict = review_stats(db, [t.id for t in tasks])
         return [task_summary_json(t, counts.get(t.id, 0), latest_verdict.get(t.id)) for t in tasks]
+
+    def export_row(task: AnalysisTask, users_by_id: dict[int, User], counts, verdicts) -> dict:
+        data = json.loads(task.result_json)
+        author = users_by_id.get(task.created_by)
+        return {
+            "id": task.id,
+            "title": task.title,
+            "task_type": task.task_type,
+            "status": task.status,
+            "llm_status": task.llm_status,
+            "creator": author.username if author else f"user-{task.created_by}",
+            "base_sha": task.base_sha,
+            "head_sha": task.head_sha,
+            "diagnostics": data.get("diagnostics", {}),
+            "headline": data.get("plainSummary", {}).get("headline", ""),
+            "review_count": counts.get(task.id, 0),
+            "latest_verdict": verdicts.get(task.id),
+            "created_at": task.created_at,
+        }
+
+    @app.get("/api/projects/{project_id}/analyses/export")
+    def export_analyses(start: str = "", end: str = "", project=Depends(project_access),
+                        db=Depends(db_session)):
+        created_at = AnalysisTask.created_at
+        try:
+            first, last = exporter.parse_day_bounds(start, end)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        query = select(AnalysisTask).where(AnalysisTask.project_id == project.id)
+        if first is not None:
+            query = query.where(created_at >= first)
+        if last is not None:
+            query = query.where(created_at <= last)
+        tasks = list(db.scalars(query.order_by(AnalysisTask.id.desc())))
+        counts, verdicts = review_stats(db, [t.id for t in tasks])
+        users_by_id = {u.id: u for u in db.scalars(select(User))}
+        markdown = exporter.render_markdown(
+            project.name,
+            [export_row(t, users_by_id, counts, verdicts) for t in tasks],
+            start=start.strip(), end=end.strip(), generated_at=timestamp(),
+        )
+        return Response(
+            markdown,
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{exporter.export_filename(timestamp())}"'},
+        )
 
     @app.post("/api/projects/{project_id}/analyses", status_code=201)
     def create_analysis(data: AnalysisInput, project=Depends(project_access),
